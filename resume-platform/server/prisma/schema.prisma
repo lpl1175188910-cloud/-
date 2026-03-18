@@ -1,0 +1,240 @@
+// 数据库 Schema - Prisma
+// 文件: server/prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== 用户系统 ====================
+model User {
+  id            String    @id @default(cuid())
+  email         String?   @unique
+  phone         String?   @unique
+  name          String?
+  avatar        String?
+  wxOpenId      String?   @unique  // 微信openid
+  wxUnionId     String?   @unique  // 微信unionid
+  passwordHash  String?
+  plan          Plan      @default(FREE)
+  planExpiredAt DateTime?
+  aiQuotaUsed   Int       @default(0)
+  aiQuotaLimit  Int       @default(3)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  resumes       Resume[]
+  orders        Order[]
+  interviews    InterviewSession[]
+  jobApplications JobApplication[]
+
+  @@map("users")
+}
+
+enum Plan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+// ==================== 简历系统 ====================
+model Resume {
+  id          String       @id @default(cuid())
+  userId      String
+  title       String       @default("我的简历")
+  templateId  String?
+  content     Json         // 简历内容JSON
+  atsScore    Int?         // ATS评分 0-100
+  isPublic    Boolean      @default(false)
+  shareToken  String?      @unique
+  language    Language     @default(ZH)
+  status      ResumeStatus @default(DRAFT)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template    Template?    @relation(fields: [templateId], references: [id])
+  optimizations ResumeOptimization[]
+
+  @@map("resumes")
+}
+
+enum Language {
+  ZH
+  EN
+}
+
+enum ResumeStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model ResumeOptimization {
+  id          String   @id @default(cuid())
+  resumeId    String
+  type        String   // STAR_REWRITE | ATS_OPTIMIZE | TRANSLATE | FULL_OPTIMIZE
+  original    Json
+  optimized   Json
+  aiModel     String
+  tokensUsed  Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  resume      Resume   @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+
+  @@map("resume_optimizations")
+}
+
+// ==================== 模板系统 ====================
+model Template {
+  id          String         @id @default(cuid())
+  name        String
+  description String?
+  thumbnail   String?
+  category    String         // IT | FINANCE | MARKETING | DESIGN | GENERAL
+  industry    String[]       // 适用行业
+  isPremium   Boolean        @default(false)
+  isActive    Boolean        @default(true)
+  sortOrder   Int            @default(0)
+  usageCount  Int            @default(0)
+  config      Json           // 模板配置（颜色、字体、布局等）
+  createdAt   DateTime       @default(now())
+
+  resumes     Resume[]
+
+  @@map("templates")
+}
+
+// ==================== 面试系统 ====================
+model InterviewSession {
+  id          String              @id @default(cuid())
+  userId      String
+  jobTitle    String
+  company     String?
+  industry    String?
+  difficulty  Difficulty          @default(MEDIUM)
+  mode        InterviewMode       @default(TEXT)
+  status      SessionStatus       @default(IN_PROGRESS)
+  score       Int?
+  feedback    String?
+  duration    Int?                // 分钟
+  createdAt   DateTime            @default(now())
+  endedAt     DateTime?
+
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages    InterviewMessage[]
+
+  @@map("interview_sessions")
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum InterviewMode {
+  TEXT
+  VOICE
+}
+
+enum SessionStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+model InterviewMessage {
+  id          String           @id @default(cuid())
+  sessionId   String
+  role        MessageRole
+  content     String
+  evaluation  Json?            // AI评估结果
+  createdAt   DateTime         @default(now())
+
+  session     InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("interview_messages")
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+// ==================== 题库系统 ====================
+model Question {
+  id          String     @id @default(cuid())
+  category    String     // HR | TECHNICAL | BEHAVIORAL | CASE
+  industry    String?
+  jobLevel    String?    // INTERN | JUNIOR | SENIOR | MANAGER
+  content     String
+  answer      String?    // 参考答案
+  tips        String?    // 答题技巧
+  tags        String[]
+  difficulty  Difficulty @default(MEDIUM)
+  isActive    Boolean    @default(true)
+  usageCount  Int        @default(0)
+  createdAt   DateTime   @default(now())
+
+  @@map("questions")
+}
+
+// ==================== 订单系统 ====================
+model Order {
+  id            String      @id @default(cuid())
+  userId        String
+  orderNo       String      @unique
+  amount        Int         // 分（人民币）
+  plan          Plan
+  duration      Int         // 月数
+  status        OrderStatus @default(PENDING)
+  payMethod     String?     // WECHAT | ALIPAY
+  payTransId    String?     // 第三方支付流水号
+  paidAt        DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  user          User        @relation(fields: [userId], references: [id])
+
+  @@map("orders")
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+// ==================== 求职追踪 ====================
+model JobApplication {
+  id          String            @id @default(cuid())
+  userId      String
+  company     String
+  jobTitle    String
+  jobUrl      String?
+  status      ApplicationStatus @default(APPLIED)
+  appliedAt   DateTime          @default(now())
+  notes       String?
+  salary      String?
+  updatedAt   DateTime          @updatedAt
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("job_applications")
+}
+
+enum ApplicationStatus {
+  APPLIED
+  SCREENING
+  INTERVIEW
+  OFFER
+  REJECTED
+  WITHDRAWN
+}
